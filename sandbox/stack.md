@@ -1,0 +1,4 @@
+- DSL on top to provide some features plus glue the components
+- Z3 for the static rules
+- TLA+ or Quint for the dynamic rules
+- report?
