@@ -3,6 +3,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+@dataclass(frozen=True)
+class Bounds:
+    min_x:float
+    min_y:float
+    min_z:float
+
+    max_x:float
+    max_y:float
+    max_z:float
+
 
 @dataclass(frozen=True)
 class Vec3:
@@ -38,6 +48,49 @@ class OBB(Shape):
             y_dim=y_dim,
             z_dim=z_dim,
             rot=RotEuler(rx_rad=0, ry_rad=0, rz_rad=0),
+        )
+
+    def bounds_in(self, tm: np.ndarray) -> Bounds:
+        b = self.bounds()
+        corners = np.array(
+                [
+                    [x, y, z, 1.0]
+                    for x in (b.min_x, b.max_x)
+                    for y in (b.min_y, b.max_y)
+                    for z in (b.min_z, b.max_z)
+                ],
+                dtype=np.float64,
+            )
+        transformed = (tm @ corners.T)[:3]
+    
+        mins = transformed.min(axis=1)
+        maxs = transformed.max(axis=1)
+        return Bounds(
+            min_x=float(mins[0]),
+            min_y=float(mins[1]),
+            min_z=float(mins[2]),
+            max_x=float(maxs[0]),
+            max_y=float(maxs[1]),
+            max_z=float(maxs[2]),
+        )
+
+        
+    def bounds(self) -> Bounds:
+        x1 = self.origin.x - self.x_dim/2
+        x2 = self.origin.x + self.x_dim/2
+        y1 = self.origin.y - self.y_dim/2
+        y2 = self.origin.y + self.y_dim/2
+        z1 = self.origin.z - self.z_dim/2
+        z2 = self.origin.z + self.z_dim/2
+        
+
+        return Bounds(
+            min_x = min(x1,x2),
+            max_x = max(x1,x2),
+            min_y = min(y1,y2),
+            max_y = max(y1,y2),
+            min_z = min(z1,z2),
+            max_z = max(z1,z2),
         )
 
 

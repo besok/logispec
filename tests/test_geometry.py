@@ -10,7 +10,7 @@ def test_beams():
 
     beam = Beam(
         OBB.aabb(origin=Vec3(100,100,100), x_dim=200, y_dim=30,z_dim=30),
-        cutouts=cutouts
+        cutouts
     )
 
     visualize([beam])

@@ -1,18 +1,20 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from logispec.geometry import OBB, Shape
- 
+import numpy as np
+
+from logispec.geometry import OBB, Shape, origin_rot_to_tm
+
 
 @dataclass
-class Element:
-    _shape: Shape
+class Element[ShapeT: Shape]:
+    _shape: ShapeT
 
-class Cutout(Element):
-    def __init__(self, one: OBB) -> None:
-        self._shape = one
-        
-class Beam(Element):
-    def __init__(self, obb: OBB, cutouts: list[Cutout] | None = None) -> None:
-        self._shape = obb
-        self._cutouts = cutouts if cutouts is not None else []
-        
+
+@dataclass
+class Cutout(Element[OBB]):
+    pass
+
+
+@dataclass
+class Beam(Element[OBB]):
+    _cutouts: list[Cutout] = field(default_factory=list)
