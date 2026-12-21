@@ -12,9 +12,19 @@ class Element[ShapeT: Shape]:
 
 @dataclass
 class Cutout(Element[OBB]):
-    pass
+    @property
+    def length(self) -> float:
+        return self._shape.x_dim
 
 
 @dataclass
 class Beam(Element[OBB]):
     _cutouts: list[Cutout] = field(default_factory=list)
+
+    @property
+    def length(self) -> float:
+        return self._shape.x_dim
+
+    @property
+    def cutouts_len(self) -> int:
+        return len(self._cutouts)

@@ -74,7 +74,7 @@ class OBB(Shape):
             max_z=float(maxs[2]),
         )
 
-        
+    
     def bounds(self) -> Bounds:
         x1 = self.origin.x - self.x_dim/2
         x2 = self.origin.x + self.x_dim/2
