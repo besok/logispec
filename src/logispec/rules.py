@@ -1,170 +1,227 @@
-from abc import ABC, abstractmethod
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
 @dataclass
-class Value:
-    label: str
-    value: float | int
+class Expr:
+    lhs: "Value | float"
 
-    @classmethod
-    def new(cls, s: str | tuple[str, float | int] = ""):
-        if isinstance(s, str):
-            label, _, num = s.partition(":")
-            return cls(label, float(num or 0)) if "." in num else cls(label, int(num or 0))
-
-        if isinstance(s, tuple):
-            label, v = s
-            return cls(label, v)
-
-    def map(self, op: Callable[[float | int], float | int]) -> "Value":
-        return Value(self.label, op(self.value))
-
-
-def div(d: float) -> Callable[[float | int], float | int]:
-    return lambda a: a / d
-
-def plus(rhs: float) -> Callable[[float | int], float | int]:
-    return lambda a: a + rhs
-
-def neg() -> Callable[[float | int], float | int]:
-        return lambda a: -a
+    def ids(self) -> set[str]:
+        if isinstance(self.lhs, Value):
+            return self.lhs.labels
+        return set()
 
 
 @dataclass
-class Eval:
-    res: bool
-    ctx: str = ""
+class Neg(Expr):
+    def __str__(self) -> str:
+        return f"-{self.lhs}"
 
 
-class Test(ABC):
-    @abstractmethod
-    def ids(self) -> list[str]: ...
+@dataclass
+class Abs(Expr):
+    def __str__(self) -> str:
+        return f"abs({self.lhs})"
 
-    @abstractmethod
-    def eval(self) -> Eval: ...
 
-    def to_z3(self) -> None:
-        return None
+@dataclass
+class BiOp(Expr):
+    rhs: "Value | float"
+
+    def ids(self) -> set[str]:
+        ids = set()
+        if isinstance(self.lhs, Value):
+            ids.update(self.lhs.labels)
+        if isinstance(self.rhs, Value):
+            ids.update(self.rhs.labels)
+
+        return ids
+
+    def __str__(self) -> str:
+        return f"({self.lhs} {self.op} {self.rhs})"
+
+
+class Gt(BiOp):
+    op = ">"
+
+
+class Ge(BiOp):
+    op = ">="
+
+
+class Lt(BiOp):
+    op = "<"
+
+
+class Le(BiOp):
+    op = "<="
+
+
+class Eq(BiOp):
+    op = "=="
+
+
+class Ne(BiOp):
+    op = "!="
+
+
+class Add(BiOp):
+    op = "+"
+
+
+class Sub(BiOp):
+    op = "-"
+
+
+class Mul(BiOp):
+    op = "*"
+
+
+class Div(BiOp):
+    op = "/"
+
+
+@dataclass
+class Range(Expr):
+    min: "Value | float"
+    max: "Value | float"
+    min_incl: bool
+    max_incl: bool
+
+    def ids(self) -> set[str]:
+        ids = set()
+        if isinstance(self.lhs, Value):
+            ids.update(self.lhs.labels)
+        if isinstance(self.min, Value):
+            ids.update(self.min.labels)
+        if isinstance(self.max, Value):
+            ids.update(self.max.labels)
+
+        return ids
+
+    def __str__(self) -> str:
+        left = "<=" if self.min_incl else "<"
+        right = "<=" if self.max_incl else "<"
+        return f"({self.min} {left} {self.lhs} {right} {self.max})"
+
+
+def _labels(lhs: "Value|float", rhs: "Value|float") -> set[str]:
+    ids = set()
+    if isinstance(lhs, Value):
+        ids.update(lhs.labels)
+    if isinstance(rhs, Value):
+        ids.update(rhs.labels)
+
+    return ids
+
+
+@dataclass
+class Value:
+    labels: set[str]
+    value: Expr | float
+    _eps: float = 1e-9
+
+    def __str__(self) -> str:
+        if isinstance(self.value, Expr):
+            return str(self.value)
+        return next(iter(self.labels))
+
+    @classmethod
+    def new(cls, label: str, value: float | Expr, eps: float = 1e-9):
+        return cls(labels=set({label}), value=value, _eps=eps)
+ 
+    def __add__(self, o: "Value|float"):
+        return Value(_labels(self, o), Add(self, o))
+
+    def __radd__(self, o):
+        return Value(_labels(self, o), Add(o, self))
+
+    def __sub__(self, o):
+        return Value(_labels(self, o), Sub(self, o))
+
+    def __rsub__(self, o):
+        return Value(_labels(self, o), Sub(o, self))
+
+    def __mul__(self, o):
+        return Value(_labels(self, o), Mul(self, o))
+
+    def __rmul__(self, o):
+        return Value(_labels(self, o), Mul(o, self))
+
+    def __truediv__(self, o):
+        return Value(_labels(self, o), Div(self, o))
+
+    def __rtruediv__(self, o):
+        return Value(_labels(self, o), Div(o, self))
+
+    def __neg__(self):
+        return Value(self.labels, Neg(self))
+
+    def __abs__(self):
+        return Value(self.labels, Abs(self))
+
+    def __gt__(self, o):
+        return Value(_labels(self, o), Gt(self, o))
+
+    def __ge__(self, o):
+        return Value(_labels(self, o), Ge(self, o))
+
+    def __lt__(self, o):
+        return Value(_labels(self, o), Lt(self, o))
+
+    def __le__(self, o):
+        return Value(_labels(self, o), Le(self, o))
+
+    def eq(self, o):
+        return Value(_labels(self, o), Eq(self, o))
+
+    def ne(self, o):
+        return Value(_labels(self, o), Ne(self, o))
+
+    def __bool__(self):
+        raise TypeError("no truth value; don't chain comparisons")
+
+    def in_range(
+        self,
+        min: "Value | float",
+        max: "Value | float",
+        min_incl: bool = True,
+        max_incl: bool = True,
+    ):
+        ids = _labels(self, min)
+        if isinstance(max, Value):
+            ids.update(max.labels)
+        return Value(ids, Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
 
 
 @dataclass(frozen=True)
 class Case:
-    cond: Test
-    test: Test
+    cond: Value
+    test: Value
 
-
-@dataclass
-class Range(Test):
-    val: Value
-    min: float
-    max: float
-    eps: float = 1e-9
-    min_in: bool = True
-    max_in: bool = True
-
-    def ids(self) -> list[str]:
-        return [self.val.label]
-
-    def eval(self) -> Eval:
-        _, v = self.val.label, self.val.value
-
-        min_ok = v >= self.min - self.eps if self.min_in else v > self.min + self.eps
-        max_ok = v <= self.max + self.eps if self.max_in else v < self.max - self.eps
-
-        return Eval(min_ok and max_ok)
-
-
-@dataclass
-class Greater(Test):
-    lhs: Value
-    rhs: float
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label]
-
-    def eval(self) -> Eval:
-        return Eval(self.lhs.value > self.rhs + self.eps)
-
-
-@dataclass
-class GreaterOrEq(Test):
-    lhs: Value
-    rhs: float | Value
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label] + [self.rhs.label] if isinstance(self.rhs, Value) else []
-
-    def eval(self) -> Eval:
-        rhs = self.rhs.value if isinstance(self.rhs, Value) else self.rhs
-        return Eval(self.lhs.value >= rhs - self.eps)
-
-
-@dataclass
-class Less(Test):
-    lhs: Value
-    rhs: float
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label]
-
-    def eval(self) -> Eval:
-        return Eval(self.lhs.value < self.rhs - self.eps)
-
-
-@dataclass
-class LessOrEq(Test):
-    lhs: Value
-    rhs: float
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label]
-
-    def eval(self) -> Eval:
-        return Eval(self.lhs.value <= self.rhs + self.eps)
-
-
-@dataclass
-class Equal(Test):
-    lhs: Value
-    rhs: float
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label]
-
-    def eval(self) -> Eval:
-        return Eval(-self.eps <= (self.lhs.value - self.rhs) <= self.eps)
-
-
-@dataclass
-class NotEqual(Test):
-    lhs: Value
-    rhs: float | Value
-    eps: float = 1e-9
-
-    def ids(self) -> list[str]:
-        return [self.lhs.label] + ([self.rhs.label] if isinstance(self.rhs, Value) else [])
-
-    def eval(self) -> Eval:
-        v = self.lhs.value
-        rhs = self.rhs.value if isinstance(self.rhs, Value) else self.rhs
-        if abs(v - rhs) > self.eps:
-            return Eval(True)
-        return Eval(False, f"{self.lhs.label}={v} == {self.rhs} (eps={self.eps})")
+    def __str__(self) -> str:
+        return f"if {self.cond}: {self.test}"
 
 
 @dataclass(frozen=True)
 class Rule:
+    name: str | None = None
     cases: list[Case] = field(default_factory=list)
-    default: Test | None = None
+    default: Value | None = None
+
+    def __str__(self) -> str:
+        lines = []
+        if self.name:
+            lines.append(f"{self.name}:")
+        lines += [f"  {c}" for c in self.cases]
+        if self.default is not None:
+            lines.append(f"  default: {self.default}")
+        return "\n".join(lines)
 
 
 @dataclass(frozen=True)
 class GroupRule(Rule):
     rules: list[Rule] = field(default_factory=list)
+
+    def __str__(self) -> str:
+        parts = [Rule.__str__(self), *map(str, self.rules)]
+        return "\n".join(p for p in parts if p)
