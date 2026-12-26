@@ -1,20 +1,19 @@
 from dataclasses import dataclass, field
 
-from logispec.geometry import OBB, Shape
-from logispec.rules import Value
-
-
-@dataclass
-class Element[ShapeT: Shape]:
-    _shape: ShapeT
+from logispec.core import Element
+from logispec.core.geometry import OBB
+from logispec.core.rules import Value
 
 
 @dataclass
 class Cutout(Element[OBB]):
-    def width(self, i: int | None = None) -> Value:
+    def width_with_index(self, i: int | None = None) -> Value:
         idx = "" if i is None else f".{i}"
         return Value.new( f"beam.cutout.width{idx}", self._shape.y_dim)
 
+    @property
+    def width(self) -> Value:
+        return Value.new( "beam.cutout.width", self._shape.y_dim)
 
 @dataclass
 class Beam(Element[OBB]):

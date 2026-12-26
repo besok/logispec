@@ -1,39 +1,47 @@
 from itertools import pairwise
 
-from logispec.elements import Beam
-from logispec.rules import (
+from logispec.core.rules import (
     Case,
+    CondRule,
     GroupRule,
+    OneRule,
     Rule,
+    Section,
     Value,
 )
+from logispec.cut_beam.cut_beam_elements import Beam
 
 
 def rule_cut_beam_length(beam: Beam) -> Rule:
-    return Rule(
+    return CondRule(
         "rule_cut_beam_length",
-        cases=[Case(beam.cutout_count > 0, beam.length.in_range(170, 720))],
-        default=beam.length.in_range(170, 3500),
+        cases=[
+            Case(beam.cutout_count.eq(0), beam.length.in_range(170, 720)),
+            Case(beam.cutout_count.ne(0), beam.length.in_range(170, 3500)),
+        ],
     )
 
 
 def rule_cut_beam_cutout_count(beam: Beam) -> Rule:
-    return Rule("rule_cut_beam_cutout_count", default=beam.cutout_count.in_range(0, 12))
+    return OneRule("rule_cut_beam_cutout_count", beam.cutout_count.in_range(0, 12))
 
 
 def rule_cut_beam_height(beam: Beam) -> Rule:
-    return Rule("rule_cut_beam_height", cases=[Case(beam.cutout_count > 0, beam.height <= 40)])
+    return CondRule("rule_cut_beam_height", cases=[Case(beam.cutout_count > 0, beam.height <= 40)])
 
 
 def rule_cut_beam_cutout_width(beam: Beam) -> Rule:
     return GroupRule(
         "rule_cut_beam_cutout_width",
-        rules=[Rule(default=c.width(i).eq(45.0)) for i, c in enumerate(beam._cutouts)],
+        rules=[
+            OneRule(name=f"rule_cut_beam_cutout_width.{i}", test=c.width_with_index(i).eq(45.0))
+            for i, c in enumerate(beam._cutouts)
+        ],
     )
 
 
 def rule_cut_beam_cutout_first_from_edge(beam: Beam) -> Rule:
-    return Rule(
+    return CondRule(
         "rule_cut_beam_cutout_first_from_edge",
         cases=[
             Case(
@@ -45,7 +53,7 @@ def rule_cut_beam_cutout_first_from_edge(beam: Beam) -> Rule:
 
 
 def rule_cut_beam_cutout_last_from_edge(beam: Beam) -> Rule:
-    return Rule(
+    return CondRule(
         "rule_cut_beam_cutout_last_from_edge",
         cases=[
             Case(
@@ -64,7 +72,9 @@ def rule_cut_beam_cutout_dist(beam: Beam) -> Rule:
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
         prev_max = Value.new(f"beam.cutout.max_x.{li}", lhs._shape.bounds().max_x)
         next_min = Value.new(f"beam.cutout.min_x.{ri}", rhs._shape.bounds().min_x)
-        rules.append(Rule(default=next_min - prev_max >= 55.0))
+        rules.append(
+            OneRule(name=f"rule_cut_beam_cutout_dist.{li}_{ri}", test=next_min - prev_max >= 55.0)
+        )
 
     return GroupRule("rule_cut_beam_cutout_dist", rules=rules)
 
@@ -77,6 +87,28 @@ def rule_cut_beam_cutout_no_dup(beam: Beam) -> Rule:
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
         orig_li = Value.new(f"beam.cutout.origin.{li}", lhs._shape.origin.x)
         orig_ri = Value.new(f"beam.cutout.origin.{ri}", rhs._shape.origin.x)
-        rules.append(Rule(default=orig_li.ne(orig_ri)))
+        rules.append(
+            OneRule(name=f"rule_cut_beam_cutout_no_dup.{li}_{ri}", test=orig_li.ne(orig_ri))
+        )
 
     return GroupRule("rule_cut_beam_cutout_no_dup", rules=rules)
+
+
+def cut_beam_rules(beam: Beam) -> Section:
+    return Section(
+        name="CutBeam Rules",
+        dsc="The rules to describe cut beam operation",
+        rules=[
+            r(beam)
+            for r in [
+                rule_cut_beam_length,
+                rule_cut_beam_cutout_count,
+                rule_cut_beam_height,
+                rule_cut_beam_cutout_width,
+                rule_cut_beam_cutout_first_from_edge,
+                rule_cut_beam_cutout_last_from_edge,
+                rule_cut_beam_cutout_dist,
+                rule_cut_beam_cutout_no_dup,
+            ]
+        ],
+    )

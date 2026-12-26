@@ -3,9 +3,9 @@ from typing import cast
 import numpy as np
 import pyvista as pv
 
-from logispec.elements import Beam, Cutout, Element
-from logispec.geometry import OBB, Cone, Cylinder, Shape, origin_rot_to_tm
-
+from logispec.core.geometry import OBB, Cone, Cylinder, Shape, origin_rot_to_tm
+from logispec.cut_beam.cut_beam_elements import Beam, Cutout, Element
+ 
 
 def from_shape(
     shape: Shape,
