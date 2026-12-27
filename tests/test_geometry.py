@@ -3,7 +3,7 @@ import logging
 from logispec.core.geometry import OBB, Vec3
 from logispec.core.rules import Env, eval_section
 from logispec.cut_beam.cut_beam_elements import Beam, Cutout
-from logispec.cut_beam.cut_beam_rules import cut_beam_rules
+from logispec.cut_beam.cut_beam_rules import cut_beam_section
 from logispec.vis import visualize
 
 logger = logging.getLogger(__name__)
@@ -30,8 +30,9 @@ def test_rule_printed():
 
     beam = Beam(OBB.aabb(origin=Vec3(100, 100, 100), x_dim=200, y_dim=30, z_dim=30), cutouts)
 
-    rules = cut_beam_rules(beam)
-    print(f"{rules}") 
+    rules = cut_beam_section(beam)
+    print(f"{rules}")
+
 
 def test_rule_evaluated():
     cutouts = []
@@ -41,11 +42,11 @@ def test_rule_evaluated():
         )
 
     beam = Beam(OBB.aabb(origin=Vec3(100, 100, 100), x_dim=200, y_dim=30, z_dim=30), cutouts)
+    ctx = Env()
+    for o in eval_section(cut_beam_section(beam), ctx):
+        print(f"{o!s}")
+        print()
+
+    print(f"{ctx}")
     
-    for r, outcome in eval_section(cut_beam_rules(beam), Env()):
-        print("########")
-        print(f"{r!s}") 
-        print(f"{outcome}") 
-
-
     assert False

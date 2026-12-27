@@ -70,8 +70,8 @@ def rule_cut_beam_cutout_dist(beam: Beam) -> Rule:
     rules = []
 
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
-        prev_max = Value.new(f"beam.cutout.max_x.{li}", lhs._shape.bounds().max_x)
-        next_min = Value.new(f"beam.cutout.min_x.{ri}", rhs._shape.bounds().min_x)
+        prev_max = Value.new(f"beam.cutout.{li}.max_x", lhs._shape.bounds().max_x)
+        next_min = Value.new(f"beam.cutout.{ri}.min_x", rhs._shape.bounds().min_x)
         rules.append(
             OneRule(name=f"rule_cut_beam_cutout_dist.{li}_{ri}", test=next_min - prev_max >= 55.0)
         )
@@ -85,8 +85,8 @@ def rule_cut_beam_cutout_no_dup(beam: Beam) -> Rule:
     rules = []
 
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
-        orig_li = Value.new(f"beam.cutout.origin.{li}", lhs._shape.origin.x)
-        orig_ri = Value.new(f"beam.cutout.origin.{ri}", rhs._shape.origin.x)
+        orig_li = Value.new(f"beam.cutout.{li}.origin", lhs._shape.origin.x)
+        orig_ri = Value.new(f"beam.cutout.{ri}.origin", rhs._shape.origin.x)
         rules.append(
             OneRule(name=f"rule_cut_beam_cutout_no_dup.{li}_{ri}", test=orig_li.ne(orig_ri))
         )
@@ -94,7 +94,7 @@ def rule_cut_beam_cutout_no_dup(beam: Beam) -> Rule:
     return GroupRule("rule_cut_beam_cutout_no_dup", rules=rules)
 
 
-def cut_beam_rules(beam: Beam) -> Section:
+def cut_beam_section(beam: Beam) -> Section:
     return Section(
         name="CutBeam Rules",
         dsc="The rules to describe cut beam operation",

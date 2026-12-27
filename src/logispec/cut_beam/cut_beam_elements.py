@@ -8,12 +8,13 @@ from logispec.core.rules import Value
 @dataclass
 class Cutout(Element[OBB]):
     def width_with_index(self, i: int | None = None) -> Value:
-        idx = "" if i is None else f".{i}"
-        return Value.new( f"beam.cutout.width{idx}", self._shape.y_dim)
+        idx = "" if i is None else f"{i}."
+        return Value.new(f"beam.cutout.{idx}width", self._shape.y_dim)
 
     @property
     def width(self) -> Value:
-        return Value.new( "beam.cutout.width", self._shape.y_dim)
+        return Value.new("beam.cutout.width", self._shape.y_dim)
+
 
 @dataclass
 class Beam(Element[OBB]):
@@ -41,7 +42,8 @@ class Beam(Element[OBB]):
 
         c = self._sorted_by_x_cutouts()[0]
 
-        return Value.new("beam.cutout.first.min_x", c._shape.bounds().min_x)
+        return Value.new("beam.cutout.0.min_x", c._shape.bounds().min_x)
+
     @property
     def last_cutout_max_x(self) -> Value:
         if len(self._cutouts) == 0:
@@ -49,4 +51,4 @@ class Beam(Element[OBB]):
 
         c = self._sorted_by_x_cutouts()[-1]
 
-        return Value.new("beam.cutout.last.max_x", c._shape.bounds().max_x)
+        return Value.new(f"beam.cutout.{len(self._cutouts) - 1}.max_x", c._shape.bounds().max_x)

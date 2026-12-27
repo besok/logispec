@@ -125,6 +125,14 @@ class Value:
     value: Expr | float
     _eps: float = 1e-9
 
+    def str_eval(self, env: "Env") -> str:
+        test = str(self)
+        for label in self.labels:
+            if (v := env._values.get(label)) is not None:
+                test = test.replace(label, str(v))
+
+        return f"{test}"
+
     def __str__(self) -> str:
         if isinstance(self.value, Expr):
             return str(self.value)
@@ -256,7 +264,7 @@ class GroupRule(Rule):
 class Section:
     name: str
     dsc: str | None = None
-    rules: Sequence[Rule] = field(default_factory=Sequence)
+    rules: list[Rule] = field(default_factory=list)
 
     def __str__(self) -> str:
         lines = []
@@ -273,51 +281,63 @@ class Section:
 class Passed:
     executed: bool
 
+    def __str__(self) -> str:
+        return "Passed" if self.executed else "Skipped"
+
 
 @dataclass(frozen=True)
 class Failed:
-    reason: str = ""
+    explanation: str = ""
+
+    def __str__(self) -> str:
+        return f"Failed: `{self.explanation}`"
 
 
 @dataclass(frozen=True)
 class Errored:
     reason: str = ""
 
+    def __str__(self) -> str:
+        return f"Errored: `{self.reason}`"
+
 
 Outcome = Passed | Failed | Errored
+
+
+@dataclass(frozen=True)
+class ReadableOutcome:
+    outcome: Outcome
+    item: Rule | Case | Value
+    dsc: str
+
+    def __str__(self) -> str:
+        lines = []
+        lines.append(f" Item:{self.item!s}")
+        lines.append(f" {self.outcome}")
+        if self.dsc != "":
+            lines.append(f" Comments: {self.dsc}")
+
+        return "\n".join(lines)
 
 
 @dataclass
 class Env:
     _values: dict[str, float | int] = field(default_factory=dict)
-    _outcomes: dict[str, Outcome] = field(default_factory=dict)
 
     def add_val(self, key: str, val: float) -> None:
-        if key in self._values:
+        if (v := self._values.get(key)) is not None and v != val:
             logger.info(f"`{key}` is already present with `{self._values[key]}` and given `{val}`")
 
         self._values[key] = val
 
-    def passed(self, key: str, executed: bool = True) -> None:
-        if key in self._outcomes:
-            raise RuntimeError(f"the rule {key} is already there")
-
-        self._outcomes[key] = Passed(executed)
-
-    def failed(self, key: str, reason: str) -> None:
-        if key in self._outcomes:
-            raise RuntimeError(f"the rule {key} is already there")
-
-        self._outcomes[key] = Failed(reason=reason)
-
-    def errored(self, key: str, reason: str) -> None:
-        if key in self._outcomes:
-            raise RuntimeError(f"the rule {key} is already there")
-
-        self._outcomes[key] = Errored(reason=reason)
+    def __str__(self) -> str:
+        lines = ["Env:"]
+        for k, v in self._values.items():
+            lines.append(f" - '{k}': '{v}'")
+        return "\n".join(lines)
 
 
-def _min_eps(a: Value | float, b: Value | float) -> float:
+def _max_eps(a: Value | float, b: Value | float) -> float:
     lhs = a._eps if isinstance(a, Value) else None
     rhs = b._eps if isinstance(b, Value) else None
 
@@ -327,7 +347,7 @@ def _min_eps(a: Value | float, b: Value | float) -> float:
         case (x, None) | (None, x):
             return abs(x)
         case x1, x2:
-            return abs(min(x1, x2))
+            return abs(max(x1, x2))
 
 
 def _eval_value(value: Value | float, ctx: Env) -> float:
@@ -345,7 +365,7 @@ def _eval_value(value: Value | float, ctx: Env) -> float:
             return _eval_expr(e, ctx)
 
         case _:
-            raise RuntimeError(f"got unexpected type {type(value)}")
+            raise Exception(f"got unexpected type {type(value)}")
 
 
 def _eval_expr(expr: Expr, ctx: Env) -> float:
@@ -356,16 +376,16 @@ def _eval_expr(expr: Expr, ctx: Env) -> float:
             return abs(_eval_value(a, ctx))
         case Range(v, lo, hi, min_incl, max_incl):
             x = _eval_value(v, ctx)
-            low = _eval_value(lo, ctx) - _min_eps(v, lo)
-            high = _eval_value(hi, ctx) + _min_eps(v, hi)
+            low = _eval_value(lo, ctx) - _max_eps(v, lo)
+            high = _eval_value(hi, ctx) + _max_eps(v, hi)
 
             low_ok = low <= x if min_incl else low < x
             high_ok = x <= high if max_incl else x < high
             return int(low_ok and high_ok)
         case BiOp(a, b):
             lhs = _eval_value(a, ctx)
-            rhs = _eval_value(b, ctx) - _min_eps(a, b)
-            eps = _min_eps(a, b)
+            rhs = _eval_value(b, ctx)
+            eps = _max_eps(a, b)
             match expr:
                 case Gt():
                     return int(lhs > rhs - eps)
@@ -396,43 +416,44 @@ def _eval_expr(expr: Expr, ctx: Env) -> float:
 
 def _eval_case(case: Case, ctx: Env) -> Outcome:
     try:
-        if bool(_eval_value(case.cond, ctx)):
-            if bool(_eval_value(case.test, ctx)):
-                return Passed(executed=True)
-            return Failed(reason="")
+        return (
+            Passed(executed=False)
+            if not bool(_eval_value(case.cond, ctx))
+            else (
+                Passed(executed=True)
+                if bool(_eval_value(case.test, ctx))
+                else Failed(f"Case('{case.test.str_eval(ctx)})') failed")
+            )
+        )
 
-    except RuntimeError as e:
+    except Exception as e:
         return Errored(str(e))
 
-    return Passed(executed=False)
 
-
-def eval_rule(rule: Rule, ctx: Env) -> None:
+def eval_rule(rule: Rule, ctx: Env) -> Outcome:
     try:
         match rule:
-            case GroupRule(name=name, rules=rules):
+            case GroupRule(rules=rules):
                 executed = False
                 for r in rules:
-                    eval_rule(r, ctx)
-                    match ctx._outcomes[r.name]:
+                    match eval_rule(r, ctx):
                         case Passed(case_executed):
                             if case_executed:
                                 executed = True
                         case Errored(reason):
-                            ctx.errored(name, f"A given rule {r.name} is errored with {reason}")
-                            return
+                            return Errored(f"Rule({r.name}) errored: `{reason}`")
                         case Failed(reason):
-                            ctx.failed(name, f"A given rule {r.name} is failed with {reason}")
-                            return
-                ctx.passed(name, executed)
+                            return Failed(f"Rule({r.name}) failed: `{reason}`")
+                return Passed(executed)
 
             case OneRule(test=test):
-                res = bool(_eval_value(test, ctx))
-                if res:
-                    ctx.passed(rule.name, executed=True)
-                else:
-                    ctx.failed(rule.name, "")
-            case CondRule(name=name, cases=cases):
+                return (
+                    Passed(executed=True)
+                    if bool(_eval_value(test, ctx))
+                    else Failed(f"{test.str_eval(ctx)}")
+                )
+
+            case CondRule(cases=cases):
                 executed = False
                 for c in cases:
                     match _eval_case(c, ctx):
@@ -440,21 +461,18 @@ def eval_rule(rule: Rule, ctx: Env) -> None:
                             if case_executed:
                                 executed = True
                         case Errored(r):
-                            ctx.errored(name, f"A given case {c!s} is errored with {r}")
-                            return
+                            return Errored(f"A given case {c!s} is errored with {r}")
                         case Failed(r):
-                            ctx.failed(name, f"A given case {c!s} is failed with {r}")
-                            return
-                ctx.passed(name, executed)
+                            return Failed(
+                                f"A case {c.cond!s} failed the body {c.test.str_eval(ctx)}"
+                            )
+                return Passed(executed)
+            case _:
+                raise RuntimeError(f"the type {type(rule)} is undefined")
+    except Exception as e:
+        return Errored(str(e))
 
-    except RuntimeError as e:
-        ctx.errored(rule.name, str(e))
 
+def eval_section(section: Section, ctx: Env) -> list[ReadableOutcome]:
+    return [ReadableOutcome(eval_rule(r, ctx), r, "") for r in section.rules]
 
-def eval_section(section: Section, ctx: Env) -> list[tuple[Rule, Outcome]]:
-    res = []
-    for rule in section.rules:
-        eval_rule(rule, ctx)
-        res.append((rule, ctx._outcomes[rule.name]))
-
-    return res
