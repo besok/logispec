@@ -1,6 +1,6 @@
 from itertools import pairwise
 
-from logispec.core.rules import (
+from logispec.core.rules.logic import (
     Case,
     CondRule,
     GroupRule,

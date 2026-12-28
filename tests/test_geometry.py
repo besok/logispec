@@ -1,7 +1,7 @@
 import logging
 
 from logispec.core.geometry import OBB, Vec3
-from logispec.core.rules import Env, eval_section
+from logispec.core.rules.eval import Env, eval_section
 from logispec.cut_beam.cut_beam_elements import Beam, Cutout
 from logispec.cut_beam.cut_beam_rules import cut_beam_section
 from logispec.vis import visualize
@@ -32,6 +32,7 @@ def test_rule_printed():
 
     rules = cut_beam_section(beam)
     print(f"{rules}")
+    assert False
 
 
 def test_rule_evaluated():
