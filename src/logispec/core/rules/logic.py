@@ -2,17 +2,14 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from logispec.core.rules import Env
+
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class Expr:
     lhs: "Value | float"
-
-    def ids(self) -> set[str]:
-        if isinstance(self.lhs, Value):
-            return self.lhs.labels
-        return set()
 
 
 @dataclass
@@ -31,15 +28,6 @@ class Abs(Expr):
 class BiOp(Expr):
     rhs: "Value | float"
     op = "#"
-
-    def ids(self) -> set[str]:
-        ids = set()
-        if isinstance(self.lhs, Value):
-            ids.update(self.lhs.labels)
-        if isinstance(self.rhs, Value):
-            ids.update(self.rhs.labels)
-
-        return ids
 
     def __str__(self) -> str:
         return f"({self.lhs} {self.op} {self.rhs})"
@@ -92,17 +80,6 @@ class Range(Expr):
     min_incl: bool
     max_incl: bool
 
-    def ids(self) -> set[str]:
-        ids = set()
-        if isinstance(self.lhs, Value):
-            ids.update(self.lhs.labels)
-        if isinstance(self.min, Value):
-            ids.update(self.min.labels)
-        if isinstance(self.max, Value):
-            ids.update(self.max.labels)
-
-        return ids
-
     def __str__(self) -> str:
         left = "<=" if self.min_incl else "<"
         right = "<=" if self.max_incl else "<"
@@ -112,39 +89,32 @@ class Range(Expr):
 def _labels(lhs: "Value|float", rhs: "Value|float") -> set[str]:
     ids = set()
     if isinstance(lhs, Value):
-        ids.update(lhs.labels)
+        ids.add(lhs.label)
     if isinstance(rhs, Value):
-        ids.update(rhs.labels)
+        ids.add(rhs.label)
 
     return ids
 
 
 @dataclass
 class Value:
-    labels: set[str]
+    label: str | None
     value: Expr | float
     _eps: float = 1e-9
 
-    def str_eval(self, env: "Env") -> str:
+    def str_eval(self, env: Env) -> str:
         test = str(self)
-        for label in self.labels:
-            if (v := env._values.get(label)) is not None:
-                test = test.replace(label, str(v))
+        if self.label is not None and (v := env._values.get(self.label)) is not None:
+            test = test.replace(self.label, str(v))
 
         return f"{test}"
 
     def __str__(self) -> str:
-        if isinstance(self.value, Expr):
-            return str(self.value)
-        return next(iter(self.labels))
+        return self.label or f"{self.value!s}"
 
     @classmethod
-    def new(cls, label: str, value: float | Expr, eps: float = 1e-9):
-        labels = {label}
-        if isinstance(value, Expr):
-            labels.update(value.ids())
-
-        return cls(labels=labels, value=value, _eps=eps)
+    def new(cls, value: float | Expr, label: str | None = None, eps: float = 1e-9):
+        return cls(label=label, value=value, _eps=eps)
 
     def in_range(
         self,
@@ -153,58 +123,56 @@ class Value:
         min_incl: bool = True,
         max_incl: bool = True,
     ):
-        ids = _labels(self, min)
-        if isinstance(max, Value):
-            ids.update(max.labels)
-        return Value(ids, Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
+
+        return Value.new(Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
 
     def __add__(self, o: "Value|float"):
-        return Value(_labels(self, o), Add(self, o))
+        return Value.new(Add(self, o))
 
     def __radd__(self, o):
-        return Value(_labels(self, o), Add(o, self))
+        return Value.new( Add(o, self))
 
     def __sub__(self, o):
-        return Value(_labels(self, o), Sub(self, o))
+        return Value.new( Sub(self, o))
 
     def __rsub__(self, o):
-        return Value(_labels(self, o), Sub(o, self))
+        return Value.new( Sub(o, self))
 
     def __mul__(self, o):
-        return Value(_labels(self, o), Mul(self, o))
+        return Value.new( Mul(self, o))
 
     def __rmul__(self, o):
-        return Value(_labels(self, o), Mul(o, self))
+        return Value.new( Mul(o, self))
 
     def __truediv__(self, o):
-        return Value(_labels(self, o), Div(self, o))
+        return Value.new( Div(self, o))
 
     def __rtruediv__(self, o):
-        return Value(_labels(self, o), Div(o, self))
+        return Value.new( Div(o, self))
 
     def __neg__(self):
-        return Value(self.labels, Neg(self))
+        return Value.new(Neg(self))
 
     def __abs__(self):
-        return Value(self.labels, Abs(self))
+        return Value.new(Abs(self))
 
     def __gt__(self, o):
-        return Value(_labels(self, o), Gt(self, o))
+        return Value.new( Gt(self, o))
 
     def __ge__(self, o):
-        return Value(_labels(self, o), Ge(self, o))
+        return Value.new( Ge(self, o))
 
     def __lt__(self, o):
-        return Value(_labels(self, o), Lt(self, o))
+        return Value.new(Lt(self, o))
 
     def __le__(self, o):
-        return Value(_labels(self, o), Le(self, o))
+        return Value.new( Le(self, o))
 
     def eq(self, o):
-        return Value(_labels(self, o), Eq(self, o))
+        return Value.new( Eq(self, o))
 
     def ne(self, o):
-        return Value(_labels(self, o), Ne(self, o))
+        return Value.new( Ne(self, o))
 
     def __bool__(self):
         raise TypeError("no truth value; don't chain comparisons")
@@ -275,4 +243,3 @@ class Section:
         for r in self.rules:
             lines.append(f"- {r!s}")
         return "\n".join(lines)
- 

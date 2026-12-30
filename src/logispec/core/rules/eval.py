@@ -1,6 +1,7 @@
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+from logispec.core.rules import Env
 from logispec.core.rules.logic import (
     Abs,
     Add,
@@ -71,21 +72,7 @@ class ReadableOutcome:
         return "\n".join(lines)
 
 
-@dataclass
-class Env:
-    _values: dict[str, float | int] = field(default_factory=dict)
-
-    def add_val(self, key: str, val: float) -> None:
-        if (v := self._values.get(key)) is not None and v != val:
-            logger.info(f"`{key}` is already present with `{self._values[key]}` and given `{val}`")
-
-        self._values[key] = val
-
-    def __str__(self) -> str:
-        lines = ["Env:"]
-        for k, v in self._values.items():
-            lines.append(f" - '{k}': '{v}'")
-        return "\n".join(lines)
+ 
 
 
 def _max_eps(a: Value | float, b: Value | float) -> float:
@@ -107,8 +94,8 @@ def _eval_value(value: Value | float, ctx: Env) -> float:
         case float() | int() as v:
             return v
 
-        case Value(labels=labels, value=float() | int() as v):
-            for label in labels:
+        case Value(label=label, value=float() | int() as v):
+            if label is not None:
                 ctx.add_val(label, v)
             return v
 

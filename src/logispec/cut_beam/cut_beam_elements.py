@@ -9,11 +9,11 @@ from logispec.core.rules.logic import Value
 class Cutout(Element[OBB]):
     def width_with_index(self, i: int | None = None) -> Value:
         idx = "" if i is None else f"{i}."
-        return Value.new(f"beam.cutout.{idx}width", self._shape.y_dim)
+        return Value.new(self._shape.y_dim, f"beam.cutout.{idx}width")
 
     @property
     def width(self) -> Value:
-        return Value.new("beam.cutout.width", self._shape.y_dim)
+        return Value.new(self._shape.y_dim, "beam.cutout.width")
 
 
 @dataclass
@@ -22,15 +22,15 @@ class Beam(Element[OBB]):
 
     @property
     def length(self) -> Value:
-        return Value.new("beam.length", self._shape.x_dim)
+        return Value.new(self._shape.x_dim, "beam.length")
 
     @property
     def height(self) -> Value:
-        return Value.new("beam.height", self._shape.z_dim)
+        return Value.new(self._shape.z_dim, "beam.height")
 
     @property
     def cutout_count(self) -> Value:
-        return Value.new("beam.cutout.count", len(self._cutouts))
+        return Value.new(len(self._cutouts), "beam.cutout.count")
 
     def _sorted_by_x_cutouts(self) -> list[Cutout]:
         return sorted(self._cutouts, key=lambda c: c._shape.origin.x)
@@ -42,7 +42,7 @@ class Beam(Element[OBB]):
 
         c = self._sorted_by_x_cutouts()[0]
 
-        return Value.new("beam.cutout.0.min_x", c._shape.bounds().min_x)
+        return Value.new(c._shape.bounds().min_x, "beam.cutout.0.min_x")
 
     @property
     def last_cutout_max_x(self) -> Value:
@@ -51,4 +51,4 @@ class Beam(Element[OBB]):
 
         c = self._sorted_by_x_cutouts()[-1]
 
-        return Value.new(f"beam.cutout.{len(self._cutouts) - 1}.max_x", c._shape.bounds().max_x)
+        return Value.new(c._shape.bounds().max_x, f"beam.cutout.{len(self._cutouts) - 1}.max_x")
