@@ -96,7 +96,7 @@ def rule_cut_beam_cutout_no_dup(beam: Beam) -> Rule:
 
 def cut_beam_section(beam: Beam) -> Section:
     return Section(
-        name="CutBeam Rules",
+        name="section_cut_beam",
         dsc="The rules to describe cut beam operation",
         rules=[
             r(beam)

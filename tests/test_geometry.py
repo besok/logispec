@@ -2,6 +2,7 @@ import logging
 
 from logispec.core.geometry import OBB, Vec3
 from logispec.core.rules.eval import Env, eval_section
+from logispec.core.rules.solver import Verifier
 from logispec.cut_beam.cut_beam_elements import Beam, Cutout
 from logispec.cut_beam.cut_beam_rules import cut_beam_section
 from logispec.vis import visualize
@@ -9,7 +10,7 @@ from logispec.vis import visualize
 logger = logging.getLogger(__name__)
 
 
-def test_beams():
+def test_vis_beam():
     cutouts = []
     for i in range(4):
         cutouts.append(
@@ -49,5 +50,22 @@ def test_rule_evaluated():
         print()
 
     print(f"{ctx}")
+    
+    assert False
+
+
+def test_section_lowered():
+    cutouts = []
+    for i in range(4):
+        cutouts.append(
+            Cutout(OBB.aabb(origin=Vec3(x=i * 20, y=0, z=0), x_dim=10.0, y_dim=10.0, z_dim=10.0))
+        )
+
+    beam = Beam(OBB.aabb(origin=Vec3(100, 100, 100), x_dim=200, y_dim=30, z_dim=30), cutouts)
+    
+    v = Verifier()
+    v.add(cut_beam_section(beam))
+     
+    print(f"{v.describe()}")
     
     assert False

@@ -100,7 +100,7 @@ def _labels(lhs: "Value|float", rhs: "Value|float") -> set[str]:
 class Value:
     label: str | None
     value: Expr | float
-    _eps: float = 1e-9
+    _eps: float = 1e-6
 
     def str_eval(self, env: Env) -> str:
         test = str(self)
