@@ -5,6 +5,7 @@ from logispec.core.rules import EvalCtx
 from logispec.core.rules.logic import (
     Abs,
     Add,
+    Bind,
     BiOp,
     Case,
     CondRule,
@@ -19,8 +20,10 @@ from logispec.core.rules.logic import (
     Mul,
     Ne,
     Neg,
+    Num,
     OneRule,
     Range,
+    Ref,
     Rule,
     Section,
     Sub,
@@ -76,22 +79,52 @@ class ReadableOutcome:
         return "\n".join(lines)
 
 
-def _eval_expr(expr: Expr, ctx: EvalCtx) -> float:
+def _bind_refs(item: Section | Rule | Case | Expr, ctx: EvalCtx) -> None:
+    match item:
+        case Case(cond, test):
+            _bind_refs(cond, ctx)
+            _bind_refs(test, ctx)
+        case OneRule(test=test):
+            _bind_refs(test, ctx)
+        case CondRule(cases=cases):
+            for c in cases:
+                _bind_refs(c, ctx)
+
+        case GroupRule(rules=rules):
+            for r in rules:
+                _bind_refs(r, ctx)
+        case Bind(lhs,rhs):
+            if (lt:=type(lhs)) is not Ref:
+                raise EvalException(f"the type for lhs is not Ref: {lt}")
+
+            
+            
+
+
+def _eval_expr(expr: Expr, ctx: EvalCtx) -> float | None:
 
     match expr:
-        case float() | int() as v:
-            return v
+        case Ref(l):
+            ctx.get
 
-        case Value(label=label, value=float() | int() as v):
-            if label is not None:
-                ctx.add_val(label, v)
+            return l
+        case Num(v):
             return v
+        case Bind(label, value):
+            lhs = _eval_expr(label, ctx)
+            rhs = _eval_expr(value, ctx)
 
-        case Value(value=Expr() as e):
-            return _eval_expr(e, ctx)
+            if not isinstance(lhs, str) or not isinstance(rhs, float):
+                raise EvalException(f"unexpected lhs {type(lhs)} or rhs {type(rhs)}")
+
+            ctx.add(lhs, rhs)
+            return rhs
+
+        case Neg(a):
+            return _eval_value(a, ctx) * -1
 
         case _:
-            raise Exception(f"got unexpected type {type(value)}")
+            raise EvalException(f"got unexpected type {type(expr)} for expression")
 
 
 def _eval_expr(expr: Expr, ctx: EvalCtx) -> float:
@@ -152,7 +185,7 @@ def _eval_case(case: Case, ctx: EvalCtx) -> Outcome:
             )
         )
 
-    except Exception as e:
+    except EvalException as e:
         return Errored(str(e))
 
 
@@ -195,7 +228,7 @@ def eval_rule(rule: Rule, ctx: EvalCtx) -> Outcome:
                 return Passed(executed)
             case _:
                 raise RuntimeError(f"the type {type(rule)} is undefined")
-    except Exception as e:
+    except EvalException as e:
         return Errored(str(e))
 
 
