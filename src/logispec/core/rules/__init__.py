@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 logger = logging.getLogger(__name__)
 
 @dataclass
-class Env:
+class EvalCtx:
     _values: dict[str, float | int] = field(default_factory=dict)
+    _eps: float = 1e-3
 
     def add_val(self, key: str, val: float) -> None:
         if (v := self._values.get(key)) is not None and v != val:

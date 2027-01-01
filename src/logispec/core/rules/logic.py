@@ -2,34 +2,96 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from logispec.core.rules import Env
-
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Expr:
-    pass
+    def in_range(
+        self,
+        min: "ExprLike",
+        max: "ExprLike",
+        min_incl: bool = True,
+        max_incl: bool = True,
+    ):
+        return Range(
+            _arg=self,
+            min=_into_expr(min),
+            max=_into_expr(max),
+            min_incl=min_incl,
+            max_incl=max_incl,
+        )
+
+    def __add__(self, o: "ExprLike"):
+        return Add(self, _into_expr(o))
+
+    def __radd__(self, o: "ExprLike"):
+        return Add(_into_expr(o), self)
+
+    def __sub__(self, o: "ExprLike"):
+        return Sub(self, _into_expr(o))
+
+    def __rsub__(self, o: "ExprLike"):
+        return Sub(_into_expr(o), self)
+
+    def __mul__(self, o: "ExprLike"):
+        return Mul(self, _into_expr(o))
+
+    def __rmul__(self, o: "ExprLike"):
+        return Mul(_into_expr(o), self)
+
+    def __truediv__(self, o: "ExprLike"):
+        return Div(self, _into_expr(o))
+
+    def __rtruediv__(self, o: "ExprLike"):
+        return Div(_into_expr(o), self)
+
+    def __neg__(self):
+        return Neg(self)
+
+    def __abs__(self):
+        return Abs(self)
+
+    def __gt__(self, o: "ExprLike"):
+        return Gt(self, _into_expr(o))
+
+    def __ge__(self, o: "ExprLike"):
+        return Ge(self, rhs=_into_expr(o))
+
+    def __lt__(self, o: "ExprLike"):
+        return Lt(self, _into_expr(o))
+
+    def __le__(self, o: "ExprLike"):
+        return Le(self, rhs=_into_expr(o))
+
+    def eq(self, o: "ExprLike"):
+        return Eq(self, _into_expr(o))
+
+    def ne(self, o: "ExprLike"):
+        return Ne(self, _into_expr(o))
+
+    def __bool__(self):
+        raise TypeError("no truth value; don't chain comparisons")
 
 
-@dataclass
+@dataclass(frozen=True)
 class OneOp(Expr):
     _arg: Expr
 
 
-@dataclass
+@dataclass(frozen=True)
 class Neg(OneOp):
     def __str__(self) -> str:
         return f"-{self._arg}"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Abs(OneOp):
     def __str__(self) -> str:
         return f"abs({self._arg})"
 
 
-@dataclass
+@dataclass(frozen=True)
 class BiOp(Expr):
     lhs: Expr
     rhs: Expr
@@ -38,8 +100,14 @@ class BiOp(Expr):
     def __str__(self) -> str:
         return f"({self.lhs} {self.op} {self.rhs})"
 
-class Assign(BiOp):
+
+class Bind(BiOp):
     op = ":="
+
+    def __post_init__(self):
+        if not isinstance(self.lhs, Ref):
+            raise TypeError(f"can only bind a name, got {self.lhs}")
+
 
 class Gt(BiOp):
     op = ">"
@@ -81,119 +149,58 @@ class Div(BiOp):
     op = "/"
 
 
-@dataclass
-class Range(Expr):
-    min: "Variable | float"
-    max: "Variable | float"
+@dataclass(frozen=True)
+class Range(OneOp):
+    min: Expr
+    max: Expr
     min_incl: bool
     max_incl: bool
 
     def __str__(self) -> str:
         left = "<=" if self.min_incl else "<"
         right = "<=" if self.max_incl else "<"
-        return f"({self.min} {left} {self.lhs} {right} {self.max})"
+        return f"({self.min} {left} {self._arg} {right} {self.max})"
 
 
-def _labels(lhs: "Variable|float", rhs: "Variable|float") -> set[str]:
-    ids = set()
-    if isinstance(lhs, Variable):
-        ids.add(lhs.label)
-    if isinstance(rhs, Variable):
-        ids.add(rhs.label)
-
-    return ids
-
-
-@dataclass
-class Variable(Expr):
-    def str_eval(self, env: Env) -> str:
-        test = str(self)
-        if self.label is not None and (v := env._values.get(self.label)) is not None:
-            test = test.replace(self.label, str(v))
-
-        return f"{test}"
-
-    def __str__(self) -> str:
-        return self.label or f"{self.value!s}"
-
-    @classmethod
-    def new(cls, value: float | Expr, label: str | None = None, eps: float = 1e-9):
-        return cls(label=label, value=value, _eps=eps)
-
-    def in_range(
-        self,
-        min: "Variable | float",
-        max: "Variable | float",
-        min_incl: bool = True,
-        max_incl: bool = True,
-    ):
-
-        return Variable.new(Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
-
-    def __add__(self, o: "Variable|float"):
-        return Variable.new(Add(self, o))
-
-    def __radd__(self, o):
-        return Variable.new(Add(o, self))
-
-    def __sub__(self, o):
-        return Variable.new(Sub(self, o))
-
-    def __rsub__(self, o):
-        return Variable.new(Sub(o, self))
-
-    def __mul__(self, o):
-        return Variable.new(Mul(self, o))
-
-    def __rmul__(self, o):
-        return Variable.new(Mul(o, self))
-
-    def __truediv__(self, o):
-        return Variable.new(Div(self, o))
-
-    def __rtruediv__(self, o):
-        return Variable.new(Div(o, self))
-
-    def __neg__(self):
-        return Variable.new(Neg(self))
-
-    def __abs__(self):
-        return Variable.new(Abs(self))
-
-    def __gt__(self, o):
-        return Variable.new(Gt(self, o))
-
-    def __ge__(self, o):
-        return Variable.new(Ge(self, o))
-
-    def __lt__(self, o):
-        return Variable.new(Lt(self, o))
-
-    def __le__(self, o):
-        return Variable.new(Le(self, o))
-
-    def eq(self, o):
-        return Variable.new(Eq(self, o))
-
-    def ne(self, o):
-        return Variable.new(Ne(self, o))
-
-    def __bool__(self):
-        raise TypeError("no truth value; don't chain comparisons")
-
-
-class Ref(Variable):
+@dataclass(frozen=True)
+class Ref(Expr):
     label: str
 
+    def __str__(self) -> str:
+        return self.label
 
-class Num(Variable):
+
+@dataclass(frozen=True)
+class Num(Expr):
     value: float
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+
+ExprLike = Expr | float | str
+
+
+def _into_expr(x: ExprLike) -> Expr:
+    match x:
+        case Expr():
+            return x
+        case int() | float() as n:
+            return Num(n)
+        case str() as s:
+            return Ref(s)
+        case _:
+            raise TypeError(f"cannot convert {x!r} to Expr")
+
+
+def bind(lhs: ExprLike, rhs: ExprLike) -> Expr:
+    return Bind(_into_expr(lhs), _into_expr(rhs))
 
 
 @dataclass(frozen=True)
 class Case:
-    cond: Variable
-    test: Variable
+    cond: Expr
+    test: Expr
 
     def __str__(self) -> str:
         return f"when {self.cond} then {self.test}"
@@ -206,7 +213,7 @@ class Rule:
 
 @dataclass(frozen=True)
 class OneRule(Rule):
-    test: Variable
+    test: Expr
 
     def __str__(self) -> str:
         lines = []
@@ -243,14 +250,11 @@ class GroupRule(Rule):
 @dataclass(frozen=True)
 class Section:
     name: str
-    dsc: str | None = None
     rules: list[Rule] = field(default_factory=list)
 
     def __str__(self) -> str:
         lines = []
         lines.append(f"{self.name}:")
-        if self.dsc:
-            lines.append(self.dsc)
 
         for r in self.rules:
             lines.append(f"- {r!s}")

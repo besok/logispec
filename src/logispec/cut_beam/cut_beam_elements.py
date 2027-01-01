@@ -1,8 +1,7 @@
 from dataclasses import dataclass, field
 
 from logispec.core import Element
-from logispec.core.geometry import OBB
-from logispec.core.rules.logic import Value
+from logispec.core.geometry import OBB 
 
 
 @dataclass

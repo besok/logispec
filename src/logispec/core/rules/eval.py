@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 
-from logispec.core.rules import Env
+from logispec.core.rules import EvalCtx
 from logispec.core.rules.logic import (
     Abs,
     Add,
@@ -24,10 +24,14 @@ from logispec.core.rules.logic import (
     Rule,
     Section,
     Sub,
-    Value,
 )
 
 logger = logging.getLogger(__name__)
+
+
+class EvalException(Exception):
+    pass
+
 
 @dataclass(frozen=True)
 class Passed:
@@ -59,7 +63,7 @@ Outcome = Passed | Failed | Errored
 @dataclass(frozen=True)
 class ReadableOutcome:
     outcome: Outcome
-    item: Rule | Case | Value
+    item: Rule | Case | Expr
     dsc: str
 
     def __str__(self) -> str:
@@ -72,25 +76,9 @@ class ReadableOutcome:
         return "\n".join(lines)
 
 
- 
+def _eval_expr(expr: Expr, ctx: EvalCtx) -> float:
 
-
-def _max_eps(a: Value | float, b: Value | float) -> float:
-    lhs = a._eps if isinstance(a, Value) else None
-    rhs = b._eps if isinstance(b, Value) else None
-
-    match (lhs, rhs):
-        case None, None:
-            return 1e-9
-        case (x, None) | (None, x):
-            return abs(x)
-        case x1, x2:
-            return abs(max(x1, x2))
-
-
-def _eval_value(value: Value | float, ctx: Env) -> float:
-
-    match value:
+    match expr:
         case float() | int() as v:
             return v
 
@@ -106,7 +94,7 @@ def _eval_value(value: Value | float, ctx: Env) -> float:
             raise Exception(f"got unexpected type {type(value)}")
 
 
-def _eval_expr(expr: Expr, ctx: Env) -> float:
+def _eval_expr(expr: Expr, ctx: EvalCtx) -> float:
     match expr:
         case Neg(a):
             return _eval_value(a, ctx) * -1
@@ -152,14 +140,14 @@ def _eval_expr(expr: Expr, ctx: Env) -> float:
             raise TypeError(f"unsupported expression: {x!r}")
 
 
-def _eval_case(case: Case, ctx: Env) -> Outcome:
+def _eval_case(case: Case, ctx: EvalCtx) -> Outcome:
     try:
         return (
             Passed(executed=False)
-            if not bool(_eval_value(case.cond, ctx))
+            if not bool(_eval_expr(case.cond, ctx))
             else (
                 Passed(executed=True)
-                if bool(_eval_value(case.test, ctx))
+                if bool(_eval_expr(case.test, ctx))
                 else Failed(f"Case('{case.test.str_eval(ctx)})') failed")
             )
         )
@@ -168,7 +156,7 @@ def _eval_case(case: Case, ctx: Env) -> Outcome:
         return Errored(str(e))
 
 
-def eval_rule(rule: Rule, ctx: Env) -> Outcome:
+def eval_rule(rule: Rule, ctx: EvalCtx) -> Outcome:
     try:
         match rule:
             case GroupRule(rules=rules):
@@ -211,5 +199,5 @@ def eval_rule(rule: Rule, ctx: Env) -> Outcome:
         return Errored(str(e))
 
 
-def eval_section(section: Section, ctx: Env) -> list[ReadableOutcome]:
+def eval_section(section: Section, ctx: EvalCtx) -> list[ReadableOutcome]:
     return [ReadableOutcome(eval_rule(r, ctx), r, "") for r in section.rules]

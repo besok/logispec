@@ -1,7 +1,7 @@
 import logging
 
 from logispec.core.geometry import OBB, Vec3
-from logispec.core.rules.eval import Env, eval_section
+from logispec.core.rules.eval import EvalCtx, eval_section
 from logispec.core.rules.solver import Verifier
 from logispec.cut_beam.cut_beam_elements import Beam, Cutout
 from logispec.cut_beam.cut_beam_rules import cut_beam_section
@@ -44,7 +44,7 @@ def test_rule_evaluated():
         )
 
     beam = Beam(OBB.aabb(origin=Vec3(100, 100, 100), x_dim=200, y_dim=30, z_dim=30), cutouts)
-    ctx = Env()
+    ctx = EvalCtx()
     for o in eval_section(cut_beam_section(beam), ctx):
         print(f"{o!s}")
         print()
