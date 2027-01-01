@@ -9,29 +9,37 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Expr:
-    lhs: "Value | float"
+    pass
 
 
 @dataclass
-class Neg(Expr):
-    def __str__(self) -> str:
-        return f"-{self.lhs}"
+class OneOp(Expr):
+    _arg: Expr
 
 
 @dataclass
-class Abs(Expr):
+class Neg(OneOp):
     def __str__(self) -> str:
-        return f"abs({self.lhs})"
+        return f"-{self._arg}"
+
+
+@dataclass
+class Abs(OneOp):
+    def __str__(self) -> str:
+        return f"abs({self._arg})"
 
 
 @dataclass
 class BiOp(Expr):
-    rhs: "Value | float"
+    lhs: Expr
+    rhs: Expr
     op = "#"
 
     def __str__(self) -> str:
         return f"({self.lhs} {self.op} {self.rhs})"
 
+class Assign(BiOp):
+    op = ":="
 
 class Gt(BiOp):
     op = ">"
@@ -75,8 +83,8 @@ class Div(BiOp):
 
 @dataclass
 class Range(Expr):
-    min: "Value | float"
-    max: "Value | float"
+    min: "Variable | float"
+    max: "Variable | float"
     min_incl: bool
     max_incl: bool
 
@@ -86,22 +94,18 @@ class Range(Expr):
         return f"({self.min} {left} {self.lhs} {right} {self.max})"
 
 
-def _labels(lhs: "Value|float", rhs: "Value|float") -> set[str]:
+def _labels(lhs: "Variable|float", rhs: "Variable|float") -> set[str]:
     ids = set()
-    if isinstance(lhs, Value):
+    if isinstance(lhs, Variable):
         ids.add(lhs.label)
-    if isinstance(rhs, Value):
+    if isinstance(rhs, Variable):
         ids.add(rhs.label)
 
     return ids
 
 
 @dataclass
-class Value:
-    label: str | None
-    value: Expr | float
-    _eps: float = 1e-6
-
+class Variable(Expr):
     def str_eval(self, env: Env) -> str:
         test = str(self)
         if self.label is not None and (v := env._values.get(self.label)) is not None:
@@ -118,70 +122,78 @@ class Value:
 
     def in_range(
         self,
-        min: "Value | float",
-        max: "Value | float",
+        min: "Variable | float",
+        max: "Variable | float",
         min_incl: bool = True,
         max_incl: bool = True,
     ):
 
-        return Value.new(Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
+        return Variable.new(Range(lhs=self, min=min, max=max, min_incl=min_incl, max_incl=max_incl))
 
-    def __add__(self, o: "Value|float"):
-        return Value.new(Add(self, o))
+    def __add__(self, o: "Variable|float"):
+        return Variable.new(Add(self, o))
 
     def __radd__(self, o):
-        return Value.new( Add(o, self))
+        return Variable.new(Add(o, self))
 
     def __sub__(self, o):
-        return Value.new( Sub(self, o))
+        return Variable.new(Sub(self, o))
 
     def __rsub__(self, o):
-        return Value.new( Sub(o, self))
+        return Variable.new(Sub(o, self))
 
     def __mul__(self, o):
-        return Value.new( Mul(self, o))
+        return Variable.new(Mul(self, o))
 
     def __rmul__(self, o):
-        return Value.new( Mul(o, self))
+        return Variable.new(Mul(o, self))
 
     def __truediv__(self, o):
-        return Value.new( Div(self, o))
+        return Variable.new(Div(self, o))
 
     def __rtruediv__(self, o):
-        return Value.new( Div(o, self))
+        return Variable.new(Div(o, self))
 
     def __neg__(self):
-        return Value.new(Neg(self))
+        return Variable.new(Neg(self))
 
     def __abs__(self):
-        return Value.new(Abs(self))
+        return Variable.new(Abs(self))
 
     def __gt__(self, o):
-        return Value.new( Gt(self, o))
+        return Variable.new(Gt(self, o))
 
     def __ge__(self, o):
-        return Value.new( Ge(self, o))
+        return Variable.new(Ge(self, o))
 
     def __lt__(self, o):
-        return Value.new(Lt(self, o))
+        return Variable.new(Lt(self, o))
 
     def __le__(self, o):
-        return Value.new( Le(self, o))
+        return Variable.new(Le(self, o))
 
     def eq(self, o):
-        return Value.new( Eq(self, o))
+        return Variable.new(Eq(self, o))
 
     def ne(self, o):
-        return Value.new( Ne(self, o))
+        return Variable.new(Ne(self, o))
 
     def __bool__(self):
         raise TypeError("no truth value; don't chain comparisons")
 
 
+class Ref(Variable):
+    label: str
+
+
+class Num(Variable):
+    value: float
+
+
 @dataclass(frozen=True)
 class Case:
-    cond: Value
-    test: Value
+    cond: Variable
+    test: Variable
 
     def __str__(self) -> str:
         return f"when {self.cond} then {self.test}"
@@ -194,7 +206,7 @@ class Rule:
 
 @dataclass(frozen=True)
 class OneRule(Rule):
-    test: Value
+    test: Variable
 
     def __str__(self) -> str:
         lines = []
