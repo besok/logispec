@@ -101,14 +101,6 @@ class BiOp(Expr):
         return f"({self.lhs} {self.op} {self.rhs})"
 
 
-class Bind(BiOp):
-    op = ":="
-
-    def __post_init__(self):
-        if not isinstance(self.lhs, Ref):
-            raise TypeError(f"can only bind a name, got {self.lhs}")
-
-
 class Gt(BiOp):
     op = ">"
 
@@ -150,7 +142,8 @@ class Div(BiOp):
 
 
 @dataclass(frozen=True)
-class Range(OneOp):
+class Range(Expr):
+    _arg: Expr
     min: Expr
     max: Expr
     min_incl: bool
@@ -162,12 +155,16 @@ class Range(OneOp):
         return f"({self.min} {left} {self._arg} {right} {self.max})"
 
 
+RefKind = type[float] | type[int]
+
+
 @dataclass(frozen=True)
 class Ref(Expr):
     label: str
+    kind: RefKind = float
 
     def __str__(self) -> str:
-        return self.label
+        return self.label if self.kind is float else f"{self.label}:{self.kind.__name__}"
 
 
 @dataclass(frozen=True)
@@ -178,7 +175,16 @@ class Num(Expr):
         return str(self.value)
 
 
-ExprLike = Expr | float | str
+@dataclass(frozen=True)
+class Def(Expr):
+    label: str
+    value: Expr
+
+    def __str__(self) -> str:
+        return f"({self.label} := {self.value})"
+
+
+ExprLike = Expr | float | str | tuple[str, "ExprLike"]
 
 
 def _into_expr(x: ExprLike) -> Expr:
@@ -189,12 +195,18 @@ def _into_expr(x: ExprLike) -> Expr:
             return Num(n)
         case str() as s:
             return Ref(s)
+        case (str() as label, value):
+            return Def(label, _into_expr(value))
         case _:
             raise TypeError(f"cannot convert {x!r} to Expr")
 
 
-def bind(lhs: ExprLike, rhs: ExprLike) -> Expr:
-    return Bind(_into_expr(lhs), _into_expr(rhs))
+def let(label: str, value: ExprLike) -> Def:
+    return Def(label, _into_expr(value))
+
+
+def ref(label: str, kind: RefType = float) -> Ref:
+    return Ref(label, kind)
 
 
 @dataclass(frozen=True)

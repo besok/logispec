@@ -21,28 +21,16 @@ from logispec.core.rules.logic import (
     Mul,
     Ne,
     Neg,
+    Num,
     OneRule,
     Range,
+    Ref,
     Rule,
     Section,
     Sub,
-    Value,
 )
 
 _logger = logging.getLogger(__name__)
-
-
-def _max_eps(a: Value | float, b: Value | float) -> float:
-    lhs = a._eps if isinstance(a, Value) else None
-    rhs = b._eps if isinstance(b, Value) else None
-
-    match (lhs, rhs):
-        case None, None:
-            return 1e-9
-        case (x, None) | (None, x):
-            return abs(x)
-        case x1, x2:
-            return abs(max(x1, x2))
 
 
 class VerifierException(Exception):
@@ -79,17 +67,21 @@ class Constraints:
 
 
 class Verifier:
-    def __init__(self) -> None:
+    def __init__(self, eps: float = 1e-3) -> None:
         self._solver = z3.Solver()
         self._symbols: dict[str, z3.ExprRef] = {}
         self._symbols_from: dict[str, float] = {}
+        self_eps = eps
 
-    def _lower_value(self, value: Value | float) -> z3.ExprRef:
-        match value:
-            case int() | float() as v:
+    def _lower_expr(self, expr: Expr) -> z3.ExprRef:
+        match expr:
+            case Num(v):
                 return z3.IntVal(v) if isinstance(v, int) else z3.RealVal(v)
-            case Value(value=Expr() as expr):
-                return self._lower_expr(expr)
+            case Ref(label, kind):
+                v = z3.Int(label) if kind == int else z3.Real(label)
+                self._symbols[label] = z3.Int(label) if kind == int else z3.Real(label)
+                return v
+ 
             case Value(value=int() | float() as num, label=str() as label):
                 v = z3.Int(label) if isinstance(num, int) else z3.Real(label)
                 if self._symbols.get(label) is not None and self._symbols_from[label] != num:
