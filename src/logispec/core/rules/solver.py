@@ -10,6 +10,7 @@ from logispec.core.rules.logic import (
     BiOp,
     Case,
     CondRule,
+    Def,
     Div,
     Eq,
     Expr,
@@ -70,8 +71,7 @@ class Verifier:
     def __init__(self, eps: float = 1e-3) -> None:
         self._solver = z3.Solver()
         self._symbols: dict[str, z3.ExprRef] = {}
-        self._symbols_from: dict[str, float] = {}
-        self_eps = eps
+        self._eps = eps
 
     def _lower_expr(self, expr: Expr) -> z3.ExprRef:
         match expr:
@@ -81,59 +81,38 @@ class Verifier:
                 v = z3.Int(label) if kind == int else z3.Real(label)
                 self._symbols[label] = z3.Int(label) if kind == int else z3.Real(label)
                 return v
- 
-            case Value(value=int() | float() as num, label=str() as label):
-                v = z3.Int(label) if isinstance(num, int) else z3.Real(label)
-                if self._symbols.get(label) is not None and self._symbols_from[label] != num:
-                    _logger.warning(f"The label {label} is already present")
+            case Def(label, value):
+                val = self._lower_expr(value)
+                if z3.is_int(val):
+                    ref = z3.Int(label)
+                elif z3.is_real(val):
+                    ref = z3.Real(label)
+                else:
+                    ref = z3.Bool(label)
+                self._symbols[label] = ref
+                self._solver.add(ref == val)
+                return ref
+            case Neg(a):
+                return -self._lower_expr_arith(a)
+            case Abs(a):
+                arg = self._lower_expr(a)
+                return z3.If(arg >= 0, arg, -arg)  # pyright: ignore
+            case Range(_arg=arg, min=lo, max=hi, min_incl=lo_incl, max_incl=hi_incl):
+                arg = self._lower_expr_arith(arg)
+                lo_r = self._lower_expr_arith(lo)
+                hi_r = self._lower_expr_arith(hi)
+                eps = z3.RealVal(self._eps)
+                low: z3.ArithRef = lo_r - eps  # pyright: ignore
+                high: z3.ArithRef = hi_r + eps  # pyright: ignore
 
-                self._symbols[label] = v
-                self._symbols_from[label] = num
-                self._solver.add(v == num)
-                return v
-            case Value(value=int() | float(), label=None):
-                raise VerifierException(f"the value {value!s} does not have a label")
-            case _:
-                raise VerifierException(f"the value {value!s} has unexpected parameters")
-
-    def _lower_value_arith(self, value: Value | float) -> z3.ArithRef:
-        r = self._lower_value(value)
-        if not isinstance(r, z3.ArithRef):
-            raise VerifierException(
-                f"The lowering here can not be applied to not arith values {value}"
-            )
-        return r
-
-    def _lower_value_bool(self, value: Value | float) -> z3.BoolRef:
-        r = self._lower_value(value)
-        if not isinstance(r, z3.BoolRef):
-            raise VerifierException(
-                f"The lowering here can not be applied to not bool values {value}"
-            )
-        return r
-
-    def _lower_expr(self, expr: Expr) -> z3.ExprRef:
-        lhs = self._lower_value_arith(expr.lhs)
-        match expr:
-            case Neg():
-                return -lhs
-            case Abs():
-                return z3.If(lhs >= 0, lhs, -lhs)  # pyright: ignore
-            case Range(min=lo, max=hi, min_incl=lo_incl, max_incl=hi_incl):
-                lo_r = self._lower_value_arith(lo)
-                hi_r = self._lower_value_arith(hi)
-
-                low: z3.ArithRef = lo_r - z3.RealVal(_max_eps(expr.lhs, lo))  # pyright: ignore
-                high: z3.ArithRef = hi_r + z3.RealVal(_max_eps(expr.lhs, hi))  # pyright: ignore
-
-                low_ok = low <= lhs if lo_incl else low < lhs
-                high_ok = lhs <= high if hi_incl else lhs < high
+                low_ok = low <= arg if lo_incl else low < arg
+                high_ok = arg <= high if hi_incl else arg < high
 
                 return z3.And(low_ok, high_ok)  # pyright: ignore
-
             case BiOp(lhs_v, rhs_v):
-                rhs = self._lower_value_arith(rhs_v)
-                eps = z3.RealVal(_max_eps(lhs_v, rhs_v))
+                lhs = self._lower_expr_arith(lhs_v)
+                rhs = self._lower_expr_arith(rhs_v)
+                eps = z3.RealVal(self._eps)
                 match expr:
                     case Gt():
                         return lhs > rhs - eps
@@ -169,14 +148,30 @@ class Verifier:
                     case op:
                         raise VerifierException(f" the Operation {op} is not recognized")
 
-            case op:
-                raise VerifierException(f" the Operation {op} is not recognized")
+            case _:
+                raise VerifierException(f"the expr {expr!s} has unexpected parameters")
+
+    def _lower_expr_arith(self, expr: Expr) -> z3.ArithRef:
+        r = self._lower_expr(expr)
+        if not isinstance(r, z3.ArithRef):
+            raise VerifierException(
+                f"The lowering here can not be applied to not arith values {expr}"
+            )
+        return r
+
+    def _lower_expr_bool(self, expr: Expr) -> z3.BoolRef:
+        r = self._lower_expr(expr)
+        if not isinstance(r, z3.BoolRef):
+            raise VerifierException(
+                f"The lowering here can not be applied to not bool values {expr}"
+            )
+        return r
 
     def _lower_case(self, case: Case) -> z3.ExprRef:
 
         clause: z3.ExprRef = z3.If(
-            self._lower_value_bool(case.cond),
-            self._lower_value_bool(case.test),
+            self._lower_expr_bool(case.cond),
+            self._lower_expr_bool(case.test),
             z3.BoolVal(True),
         )  # pyright: ignore
         self._solver.add(clause)
@@ -186,7 +181,7 @@ class Verifier:
     def _lower_rule(self, rule: Rule) -> z3.ExprRef:
         match rule:
             case OneRule(name=name, test=test):
-                clause = self._lower_value_bool(test)
+                clause = self._lower_expr_bool(test)
                 self._solver.add(clause)
                 self._symbols[name] = clause
                 return clause
@@ -210,15 +205,15 @@ class Verifier:
         self._symbols[section.name] = combined
         return combined  # pyright: ignore
 
-    def add(self, elem: Section | Rule | Case | Value) -> None:
+    def add(self, elem: Section | Rule | Case | Expr) -> None:
         if isinstance(elem, Section):
             self._lower_section(elem)
         elif isinstance(elem, Rule):
             self._lower_rule(elem)
         elif isinstance(elem, Case):
             self._lower_case(elem)
-        elif isinstance(elem, Value):
-            self._lower_value(elem)
+        elif isinstance(elem, Expr):
+            self._lower_expr(elem)
         else:
             raise VerifierException(f"{type(elem)} is unsupported")
 

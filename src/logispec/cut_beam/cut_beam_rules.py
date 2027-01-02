@@ -7,7 +7,6 @@ from logispec.core.rules.logic import (
     OneRule,
     Rule,
     Section,
-    let,
 )
 from logispec.cut_beam.cut_beam_elements import Beam
 
@@ -35,7 +34,7 @@ def rule_cut_beam_cutout_width(beam: Beam) -> Rule:
         "rule_cut_beam_cutout_width",
         rules=[
             OneRule(name=f"rule_cut_beam_cutout_width.{i}", test=c.width_with_index(i).eq(45.0))
-            for i, c in enumerate(beam._cutouts)
+            for i, c in enumerate(beam.cutouts)
         ],
     )
 
@@ -65,13 +64,13 @@ def rule_cut_beam_cutout_last_from_edge(beam: Beam) -> Rule:
 
 
 def rule_cut_beam_cutout_dist(beam: Beam) -> Rule:
-    cutouts = beam._sorted_by_x_cutouts()
+    cutouts = beam.cutouts
 
     rules = []
 
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
-        prev_max = let(f"beam.cutout.{li}.max_x", lhs._shape.bounds().max_x)
-        next_min = let(f"beam.cutout.{ri}.min_x", rhs._shape.bounds().min_x)
+        prev_max = lhs.max_x_with_index(li)
+        next_min = rhs.min_x_with_index(ri)
         rules.append(
             OneRule(name=f"rule_cut_beam_cutout_dist.{li}_{ri}", test=next_min - prev_max >= 55.0)
         )
@@ -80,13 +79,13 @@ def rule_cut_beam_cutout_dist(beam: Beam) -> Rule:
 
 
 def rule_cut_beam_cutout_no_dup(beam: Beam) -> Rule:
-    cutouts = beam._sorted_by_x_cutouts()
+    cutouts = beam.cutouts
 
     rules = []
 
     for (li, lhs), (ri, rhs) in pairwise(enumerate(cutouts)):
-        orig_li = let(f"beam.cutout.{li}.origin", lhs._shape.origin.x)
-        orig_ri = let(f"beam.cutout.{ri}.origin", rhs._shape.origin.x)
+        orig_li = lhs.origin_x_with_index(li)
+        orig_ri = rhs.origin_x_with_index(ri)
         rules.append(
             OneRule(name=f"rule_cut_beam_cutout_no_dup.{li}_{ri}", test=orig_li.ne(orig_ri))
         )
