@@ -205,7 +205,7 @@ def let(label: str, value: ExprLike) -> Def:
     return Def(label, _into_expr(value))
 
 
-def ref(label: str, kind: RefType = float) -> Ref:
+def ref(label: str, kind: RefKind = float) -> Ref:
     return Ref(label, kind)
 
 

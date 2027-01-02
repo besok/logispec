@@ -85,15 +85,15 @@ class CutoutSymbolic(Cutout):
 
     def max_x_with_index(self, i: int | None = None) -> Expr:
         idx = "" if i is None else f"{i}."
-        return ref(f"beam.cutout.{idx}.max_x")
+        return ref(f"beam.cutout.{idx}max_x")
 
     def min_x_with_index(self, i: int | None = None) -> Expr:
         idx = "" if i is None else f"{i}."
-        return ref(f"beam.cutout.{idx}.min_x")
+        return ref(f"beam.cutout.{idx}min_x")
 
     def origin_x_with_index(self, i: int | None = None) -> Expr:
         idx = "" if i is None else f"{i}."
-        return ref(f"beam.cutout.{idx}.origin")
+        return ref(f"beam.cutout.{idx}origin")
 
 
 @dataclass
@@ -170,4 +170,4 @@ class BeamSymbolic(Beam):
         if self.slots == 0:
             raise RuntimeError("no cutouts present")
 
-        return ref("beam.cutout.0.max_x")
+        return ref(f"beam.cutout.{self.slots - 1}.max_x")
